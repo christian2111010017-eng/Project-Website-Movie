@@ -1,0 +1,68 @@
+version: '3.8'
+
+services:
+  # --- DATABASE SERVICE (POSTGRES) ---
+  # Ini yang hilang sebelumnya. Prisma butuh database untuk terhubung.
+  postgres:
+    image: postgres:14-alpine
+    container_name: cineverse-postgres
+    environment:
+      POSTGRES_USER: user          # Samakan dengan .env
+      POSTGRES_PASSWORD: password  # Samakan dengan .env
+      POSTGRES_DB: cinedb          # Samakan dengan .env
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck: # Agar backend menunggu sampai DB siap
+      test: ["CMD-SHELL", "pg_isready -U user -d cinedb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # --- BACKEND SERVICE ---
+  backend:
+    build: ./backend
+    container_name: cineverse-backend
+    ports:
+      - "5000:5000"
+    # PERBAIKAN: Gunakan env_file agar membaca .env yang sudah benar
+    env_file:
+      - ./backend/.env 
+    environment:
+      # Override spesifik jika perlu (biasanya tidak perlu jika sudah pakai env_file)
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy # Tunggu sampai Postgres benar-benar sehat
+      redis:
+        condition: service_started
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+
+  # --- FRONTEND SERVICE ---
+  frontend:
+    build: ./frontend
+    container_name: cineverse-frontend
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    environment:
+      # Frontend berjalan di browser, jadi harus pakai localhost, bukan nama container
+      - VITE_API_URL=http://localhost:5000 
+    depends_on:
+      - backend
+
+  # --- REDIS SERVICE ---
+  redis:
+    image: redis:alpine
+    container_name: cineverse-redis
+    ports:
+      - "6379:6379"
+
+# Agar data database tidak hilang saat container di-restart
+volumes:
+  postgres_data:
